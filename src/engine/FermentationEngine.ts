@@ -11,6 +11,7 @@ import {
 
 import {
   determineYeastPhase,
+  calculateMetabolicRatios,
   calculateGrowthRate,
   calculateDeathRate,
   calculateYeastActivity,
@@ -119,6 +120,7 @@ export class FermentationEngine {
       health: 95,
       activity: 10,
       phase: 'lag',
+      aerobicRatio: 0,
     };
 
     this.flavor = this.createInitialFlavorProfile();
@@ -158,11 +160,29 @@ export class FermentationEngine {
       this.elapsedTime
     );
 
+    const metabolicRatios = calculateMetabolicRatios(
+      this.yeast,
+      this.fermenter.oxygenLevel,
+      this.fermenter.sugarConcentration,
+      this.fermenter.alcoholConcentration
+    );
+    this.yeast.aerobicRatio = metabolicRatios.aerobicRatio;
+
     this.yeast.activity = calculateYeastActivity(this.yeast, this.fermenter);
     this.yeast.health = calculateYeastHealth(this.yeast, this.fermenter, deltaTime);
 
-    const aerobicResult = calculateAerobicRespiration(this.yeast, this.fermenter, deltaTime);
-    const anaerobicResult = calculateAnaerobicFermentation(this.yeast, this.fermenter, deltaTime);
+    const aerobicResult = calculateAerobicRespiration(
+      this.yeast, 
+      this.fermenter, 
+      deltaTime,
+      metabolicRatios.aerobicRatio
+    );
+    const anaerobicResult = calculateAnaerobicFermentation(
+      this.yeast, 
+      this.fermenter, 
+      deltaTime,
+      metabolicRatios.anaerobicRatio
+    );
 
     const growthRate = calculateGrowthRate(this.yeast, this.fermenter);
     const deathRate = calculateDeathRate(this.yeast, this.fermenter);
@@ -203,7 +223,12 @@ export class FermentationEngine {
     );
     this.fermenter.pressure = Math.max(0, this.fermenter.pressure + pressureChange);
 
-    const tempChange = calculateTemperatureChange(this.fermenter, totalHeatProduced, deltaTime);
+    const tempChange = calculateTemperatureChange(
+      this.fermenter, 
+      totalHeatProduced, 
+      deltaTime,
+      this.equipment
+    );
     this.fermenter.temperature = Math.max(0, Math.min(40, this.fermenter.temperature + tempChange));
 
     const phChange = calculatePhChange(this.fermenter, this.flavor, deltaTime);

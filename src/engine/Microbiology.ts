@@ -63,6 +63,39 @@ export const calculateOxygenFactor = (oxygen: number): number => {
   return oxygen / 2;
 };
 
+export const calculateMetabolicRatios = (
+  yeast: YeastPopulation,
+  oxygen: number,
+  sugar: number,
+  alcohol: number
+): { aerobicRatio: number; anaerobicRatio: number } => {
+  if (sugar < 1) {
+    return { aerobicRatio: 0, anaerobicRatio: 0 };
+  }
+  
+  const alcoholToxicityFactor = calculateAlcoholToxicityFactor(alcohol, yeast.strain.alcoholTolerance);
+  
+  const oxygenHalfSaturation = 0.8;
+  const aerobicOxygenFactor = oxygen / (oxygenHalfSaturation + oxygen);
+  
+  const criticalBiomass = 80;
+  const biomassDensityFactor = Math.max(0, 1 - (yeast.count / (criticalBiomass * 2)));
+  
+  const sugarEnergyFactor = Math.min(1, sugar / 30);
+  
+  const aerobicCapacity = aerobicOxygenFactor * biomassDensityFactor * sugarEnergyFactor * alcoholToxicityFactor;
+  
+  const minAnaerobic = 0.1;
+  const anaerobicCapacity = Math.max(minAnaerobic, 1 - aerobicCapacity * 0.8);
+  
+  const totalCapacity = aerobicCapacity + anaerobicCapacity;
+  
+  return {
+    aerobicRatio: aerobicCapacity / totalCapacity,
+    anaerobicRatio: anaerobicCapacity / totalCapacity,
+  };
+};
+
 export const determineYeastPhase = (
   yeast: YeastPopulation,
   oxygen: number,
@@ -82,11 +115,17 @@ export const determineYeastPhase = (
     return 'death';
   }
   
-  if (oxygen > 1.5 && yeast.count < 100) {
+  const { aerobicRatio } = calculateMetabolicRatios(yeast, oxygen, sugar, alcohol);
+  
+  if (aerobicRatio > 0.6 && oxygen > 1.0) {
     return 'aerobic';
   }
   
-  return 'anaerobic';
+  if (aerobicRatio < 0.3 || oxygen < 0.5) {
+    return 'anaerobic';
+  }
+  
+  return yeast.count < 50 ? 'aerobic' : 'anaerobic';
 };
 
 export const calculateGrowthRate = (

@@ -35,6 +35,7 @@ export interface YeastPopulation {
   health: number;
   activity: number;
   phase: YeastPhase;
+  aerobicRatio: number;
 }
 
 export interface FlavorProfile {

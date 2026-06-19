@@ -1,4 +1,4 @@
-import { FermenterState, YeastPopulation, FlavorProfile } from '../types';
+import { FermenterState, YeastPopulation, FlavorProfile, EquipmentState } from '../types';
 
 const STOICHIOMETRY = {
   sugarPerAlcohol: 1.8,
@@ -11,7 +11,8 @@ const STOICHIOMETRY = {
 export const calculateAerobicRespiration = (
   yeast: YeastPopulation,
   fermenter: FermenterState,
-  deltaTime: number
+  deltaTime: number,
+  aerobicRatio: number = 1
 ): {
   sugarConsumed: number;
   oxygenConsumed: number;
@@ -19,14 +20,14 @@ export const calculateAerobicRespiration = (
   heatProduced: number;
   biomassProduced: number;
 } => {
-  if (yeast.phase !== 'aerobic' || fermenter.oxygenLevel < 0.1 || fermenter.sugarConcentration < 1) {
+  if (fermenter.oxygenLevel < 0.1 || fermenter.sugarConcentration < 1 || aerobicRatio <= 0) {
     return { sugarConsumed: 0, oxygenConsumed: 0, co2Produced: 0, heatProduced: 0, biomassProduced: 0 };
   }
 
   const activityFactor = yeast.activity / 100;
   const biomassFactor = yeast.count / 100;
   
-  const baseRate = STOICHIOMETRY.sugarConsumptionRate * activityFactor * biomassFactor;
+  const baseRate = STOICHIOMETRY.sugarConsumptionRate * activityFactor * biomassFactor * aerobicRatio;
   const sugarConsumed = baseRate * deltaTime;
   
   const oxygenConsumed = sugarConsumed * STOICHIOMETRY.oxygenConsumptionRate * 10;
@@ -46,14 +47,15 @@ export const calculateAerobicRespiration = (
 export const calculateAnaerobicFermentation = (
   yeast: YeastPopulation,
   fermenter: FermenterState,
-  deltaTime: number
+  deltaTime: number,
+  anaerobicRatio: number = 1
 ): {
   sugarConsumed: number;
   alcoholProduced: number;
   co2Produced: number;
   heatProduced: number;
 } => {
-  if ((yeast.phase !== 'anaerobic' && yeast.phase !== 'stationary') || fermenter.sugarConcentration < 1) {
+  if (fermenter.sugarConcentration < 1 || anaerobicRatio <= 0) {
     return { sugarConsumed: 0, alcoholProduced: 0, co2Produced: 0, heatProduced: 0 };
   }
 
@@ -61,7 +63,7 @@ export const calculateAnaerobicFermentation = (
   const biomassFactor = Math.min(yeast.count / 50, 2);
   const attenuationFactor = yeast.strain.attenuation / 100;
   
-  const baseRate = STOICHIOMETRY.sugarConsumptionRate * 0.8 * activityFactor * biomassFactor * attenuationFactor;
+  const baseRate = STOICHIOMETRY.sugarConsumptionRate * 0.8 * activityFactor * biomassFactor * attenuationFactor * anaerobicRatio;
   const sugarConsumed = baseRate * deltaTime;
   
   const alcoholProduced = sugarConsumed / STOICHIOMETRY.sugarPerAlcohol;
@@ -116,25 +118,66 @@ export const calculateFlavorProduction = (
   };
 };
 
+export const calculateAerobicRatio = (
+  oxygen: number,
+  sugar: number,
+  yeastCount: number
+): number => {
+  if (oxygen < 0.1 || sugar < 1) {
+    return 0;
+  }
+  
+  const oxygenSaturation = Math.min(1, oxygen / 6);
+  const sugarFactor = Math.min(1, sugar / 50);
+  const biomassFactor = Math.min(1, 50 / Math.max(yeastCount, 1));
+  
+  const aerobicPreference = oxygenSaturation * sugarFactor * biomassFactor;
+  const oxygenThreshold = 1.5;
+  const oxygenTransitionWidth = 2;
+  
+  if (oxygen > oxygenThreshold + oxygenTransitionWidth) {
+    return aerobicPreference;
+  } else if (oxygen < oxygenThreshold - oxygenTransitionWidth) {
+    return aerobicPreference * 0.1;
+  } else {
+    const transitionProgress = (oxygen - (oxygenThreshold - oxygenTransitionWidth)) / (oxygenTransitionWidth * 2);
+    return aerobicPreference * (0.1 + transitionProgress * 0.9);
+  }
+};
+
 export const calculateTemperatureChange = (
   fermenter: FermenterState,
   heatProduced: number,
   deltaTime: number,
+  equipment: EquipmentState,
   ambientTemp: number = 22
 ): number => {
-  const heatCapacity = fermenter.volume * 4.186;
+  const heatCapacity = fermenter.volume * 4.186 * 1000;
   
-  const heatExchange = (ambientTemp - fermenter.temperature) * 0.005 * deltaTime;
+  const heatTransferCoefficient = 0.15;
+  const surfaceArea = 6 * Math.pow(fermenter.volume / 100, 2/3);
+  const naturalHeatExchange = 
+    (ambientTemp - fermenter.temperature) * heatTransferCoefficient * surfaceArea * deltaTime / heatCapacity;
   
-  let equipmentTempChange = 0;
-  if (fermenter.targetTemperature !== undefined) {
-    const tempDiff = fermenter.targetTemperature - fermenter.temperature;
-    equipmentTempChange = tempDiff * 0.02 * deltaTime;
+  let coolingHeat = 0;
+  if (equipment.coolingJacket.active) {
+    const coolingPower = 5000 * equipment.coolingJacket.power;
+    const tempDiff = Math.max(0, fermenter.temperature - ambientTemp);
+    const efficiency = Math.min(1, tempDiff / 15);
+    coolingHeat = -coolingPower * efficiency * deltaTime / heatCapacity;
   }
   
-  const fermentationHeat = heatProduced * deltaTime / heatCapacity * 10;
+  let heatingHeat = 0;
+  if (equipment.heatingElement.active) {
+    const heatingPower = 3000 * equipment.heatingElement.power;
+    heatingHeat = heatingPower * deltaTime / heatCapacity;
+  }
   
-  return heatExchange + equipmentTempChange + fermentationHeat;
+  const fermentationHeat = heatProduced * 1000 * deltaTime / heatCapacity;
+  
+  const totalTempChange = naturalHeatExchange + coolingHeat + heatingHeat + fermentationHeat;
+  
+  return totalTempChange;
 };
 
 export const calculatePressureChange = (

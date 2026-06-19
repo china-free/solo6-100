@@ -74,6 +74,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           health: 95,
           activity: 10,
           phase: 'lag',
+          aerobicRatio: 0,
         },
         fermenterState: {
           temperature: 22,

@@ -1,14 +1,39 @@
+import { useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Thermometer, Minus, Plus } from 'lucide-react';
+import { Thermometer, Minus, Plus, Snowflake, Flame } from 'lucide-react';
 import { useGameStore } from '../../store/useGameStore';
 
 export const TemperatureControl = () => {
-  const { fermenterState, actions, yeastPopulation } = useGameStore();
+  const { fermenterState, equipment, actions, yeastPopulation } = useGameStore();
   const targetTemp = fermenterState.targetTemperature;
   const currentTemp = fermenterState.temperature;
   
   const yeast = yeastPopulation;
   const optimalTemp = yeast?.strain.optimalTemp;
+
+  useEffect(() => {
+    const tempDiff = targetTemp - currentTemp;
+    const deadBand = 0.3;
+    
+    if (tempDiff > deadBand) {
+      const power = Math.min(1, Math.abs(tempDiff) / 5);
+      actions.updateEquipment({
+        heatingElement: { active: true, power },
+        coolingJacket: { active: false, power: 0 },
+      });
+    } else if (tempDiff < -deadBand) {
+      const power = Math.min(1, Math.abs(tempDiff) / 5);
+      actions.updateEquipment({
+        heatingElement: { active: false, power: 0 },
+        coolingJacket: { active: true, power },
+      });
+    } else {
+      actions.updateEquipment({
+        heatingElement: { active: false, power: 0 },
+        coolingJacket: { active: false, power: 0 },
+      });
+    }
+  }, [targetTemp, currentTemp, actions]);
 
   const handleTempChange = (delta: number) => {
     const newTemp = Math.max(5, Math.min(35, targetTemp + delta));
@@ -100,6 +125,28 @@ export const TemperatureControl = () => {
           <span>5°C</span>
           <span>20°C</span>
           <span>35°C</span>
+        </div>
+
+        <div className="mt-4 pt-4 border-t border-slate-700/50">
+          <div className="text-xs text-slate-500 mb-2">设备状态</div>
+          <div className="flex gap-3">
+            <div className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-sm transition-all ${
+              equipment.coolingJacket.active 
+                ? 'bg-blue-500/20 text-blue-400 border border-blue-500/50' 
+                : 'bg-slate-700/50 text-slate-500 border border-slate-600/50'
+            }`}>
+              <Snowflake className="w-4 h-4" />
+              <span>制冷 {equipment.coolingJacket.active ? `${Math.round(equipment.coolingJacket.power * 100)}%` : '关闭'}</span>
+            </div>
+            <div className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-sm transition-all ${
+              equipment.heatingElement.active 
+                ? 'bg-red-500/20 text-red-400 border border-red-500/50' 
+                : 'bg-slate-700/50 text-slate-500 border border-slate-600/50'
+            }`}>
+              <Flame className="w-4 h-4" />
+              <span>加热 {equipment.heatingElement.active ? `${Math.round(equipment.heatingElement.power * 100)}%` : '关闭'}</span>
+            </div>
+          </div>
         </div>
       </div>
     </div>

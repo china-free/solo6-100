@@ -108,6 +108,33 @@ export const YeastInfoPanel = () => {
         />
 
         <div className="pt-3 border-t border-slate-700/50">
+          <p className="text-sm text-slate-400 mb-3">代谢路径</p>
+          <div className="relative h-6 bg-slate-900 rounded-full overflow-hidden">
+            <motion.div
+              className="absolute inset-y-0 left-0 bg-gradient-to-r from-cyan-500 to-cyan-400"
+              initial={false}
+              animate={{ width: `${yeast.aerobicRatio * 100}%` }}
+              transition={{ duration: 0.5 }}
+            />
+            <div className="absolute inset-0 flex items-center justify-between px-3">
+              <span className="text-xs font-medium text-white drop-shadow-lg">
+                有氧 {Math.round(yeast.aerobicRatio * 100)}%
+              </span>
+              <span className="text-xs font-medium text-white drop-shadow-lg">
+                无氧 {Math.round((1 - yeast.aerobicRatio) * 100)}%
+              </span>
+            </div>
+          </div>
+          <p className="text-xs text-slate-500 mt-2">
+            {yeast.aerobicRatio > 0.6 
+              ? '💨 充足氧气，酵母正在快速繁殖' 
+              : yeast.aerobicRatio > 0.3 
+                ? '⚗️ 氧气减少，开始同时进行有氧和无氧代谢'
+                : '🍺 缺氧环境，全力发酵生产酒精'}
+          </p>
+        </div>
+
+        <div className="pt-3 border-t border-slate-700/50">
           <p className="text-sm text-slate-400 mb-2">菌株特性</p>
           <div className="grid grid-cols-2 gap-2 text-xs">
             <div className="flex justify-between">
