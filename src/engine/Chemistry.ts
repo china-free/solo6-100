@@ -1,4 +1,5 @@
 import { FermenterState, YeastPopulation, FlavorProfile, EquipmentState } from '../types';
+import { calculateLagFactor } from './Microbiology';
 
 const STOICHIOMETRY = {
   sugarPerAlcohol: 1.8,
@@ -82,31 +83,35 @@ export const calculateFlavorProduction = (
   yeast: YeastPopulation,
   fermenter: FermenterState,
   currentFlavors: FlavorProfile,
-  deltaTime: number
+  deltaTime: number,
+  elapsedTime: number
 ): FlavorProfile => {
-  if (yeast.phase === 'lag' || yeast.phase === 'death') {
-    return { ...currentFlavors };
-  }
-
-  const activityFactor = yeast.activity / 100;
-  const tempFactor = fermenter.temperature > yeast.strain.optimalTemp.max ? 1.5 : 1;
+  const lagFactor = calculateLagFactor(elapsedTime);
+  const activityFactor = (yeast.activity / 100) * lagFactor;
+  const healthFactor = yeast.health / 100;
   
-  const esterProduction = yeast.strain.esterProduction / 100 * activityFactor * tempFactor * deltaTime * 0.02;
-  const phenolProduction = yeast.strain.phenolProduction / 100 * activityFactor * tempFactor * deltaTime * 0.015;
-  const higherAlcoholsProduction = (yeast.strain.attenuation / 100) * activityFactor * deltaTime * 0.01;
-  const diacetylProduction = yeast.strain.diacetylProduction / 100 * activityFactor * deltaTime * 0.008;
+  const tempOptimalCenter = (yeast.strain.optimalTemp.min + yeast.strain.optimalTemp.max) / 2;
+  const tempDeviation = Math.abs(fermenter.temperature - tempOptimalCenter);
+  const tempOptimalRange = yeast.strain.optimalTemp.max - yeast.strain.optimalTemp.min;
+  const tempFactor = 1 + Math.max(0, (tempDeviation - tempOptimalRange * 0.3) / tempOptimalRange) * 1.5;
   
-  let sulfurProduction = 0;
-  if (fermenter.temperature > yeast.strain.optimalTemp.max + 3 || yeast.health < 50) {
-    sulfurProduction = 0.005 * deltaTime;
-  }
+  const anaerobicFactor = 1 - yeast.aerobicRatio;
   
-  let acidityChange = 0;
-  if (fermenter.contaminationLevel > 50) {
-    acidityChange = 0.02 * deltaTime;
-  } else if (yeast.phase === 'anaerobic') {
-    acidityChange = 0.002 * deltaTime;
-  }
+  const baseRate = activityFactor * healthFactor * deltaTime;
+  
+  const esterProduction = yeast.strain.esterProduction / 100 * tempFactor * baseRate * 0.02;
+  const phenolProduction = yeast.strain.phenolProduction / 100 * tempFactor * baseRate * 0.015;
+  const higherAlcoholsProduction = (yeast.strain.attenuation / 100) * (0.5 + 0.5 * anaerobicFactor) * baseRate * 0.01;
+  const diacetylProduction = yeast.strain.diacetylProduction / 100 * baseRate * 0.008;
+  
+  const tempStressFactor = Math.max(0, (fermenter.temperature - yeast.strain.optimalTemp.max - 3) / 10);
+  const healthStressFactor = Math.max(0, (50 - yeast.health) / 50);
+  const sulfurProduction = (tempStressFactor + healthStressFactor) * 0.005 * deltaTime;
+  
+  const contaminationFactor = Math.max(0, (fermenter.contaminationLevel - 30) / 70);
+  const anaerobicAcidity = anaerobicFactor * 0.002 * deltaTime;
+  const contaminationAcidity = contaminationFactor * 0.02 * deltaTime;
+  const acidityChange = anaerobicAcidity + contaminationAcidity;
 
   return {
     esters: Math.min(100, currentFlavors.esters + esterProduction),

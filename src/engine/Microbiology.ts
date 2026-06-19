@@ -63,6 +63,18 @@ export const calculateOxygenFactor = (oxygen: number): number => {
   return oxygen / 2;
 };
 
+export const calculateLagFactor = (
+  elapsedTime: number,
+  lagDuration: number = GROWTH_COEFFICIENTS.lagPhaseDuration
+): number => {
+  if (elapsedTime <= 0) return 0;
+  if (elapsedTime >= lagDuration) return 1;
+  
+  const progress = elapsedTime / lagDuration;
+  const smoothStep = progress * progress * (3 - 2 * progress);
+  return smoothStep;
+};
+
 export const calculateMetabolicRatios = (
   yeast: YeastPopulation,
   oxygen: number,
@@ -103,34 +115,40 @@ export const determineYeastPhase = (
   alcohol: number,
   elapsedTime: number
 ): YeastPhase => {
-  if (elapsedTime < GROWTH_COEFFICIENTS.lagPhaseDuration) {
+  const lagFactor = calculateLagFactor(elapsedTime);
+  
+  if (lagFactor < 0.1) {
     return 'lag';
   }
   
-  if (sugar < 1 || alcohol >= yeast.strain.alcoholTolerance * 0.95) {
+  if (sugar < 2 || alcohol >= yeast.strain.alcoholTolerance * 0.95) {
     return 'stationary';
   }
   
-  if (yeast.health < 20) {
+  if (yeast.health < 15) {
     return 'death';
   }
   
   const { aerobicRatio } = calculateMetabolicRatios(yeast, oxygen, sugar, alcohol);
   
-  if (aerobicRatio > 0.6 && oxygen > 1.0) {
+  const aerobicConfidence = aerobicRatio * (oxygen > 1.0 ? 1 : oxygen / 1.0);
+  const anaerobicConfidence = (1 - aerobicRatio) * (oxygen < 0.5 ? 1 : 1 - (oxygen - 0.5) / 0.5);
+  
+  if (aerobicConfidence > 0.6) {
     return 'aerobic';
   }
   
-  if (aerobicRatio < 0.3 || oxygen < 0.5) {
+  if (anaerobicConfidence > 0.6) {
     return 'anaerobic';
   }
   
-  return yeast.count < 50 ? 'aerobic' : 'anaerobic';
+  return yeast.count < 60 ? 'aerobic' : 'anaerobic';
 };
 
 export const calculateGrowthRate = (
   yeast: YeastPopulation,
-  fermenter: FermenterState
+  fermenter: FermenterState,
+  elapsedTime: number
 ): number => {
   const tempFactor = calculateTemperatureFactor(
     fermenter.temperature,
@@ -151,22 +169,20 @@ export const calculateGrowthRate = (
   
   const oxygenFactor = calculateOxygenFactor(fermenter.oxygenLevel);
   
+  const lagFactor = calculateLagFactor(elapsedTime);
+  
+  const healthFactor = yeast.health / 100;
+  
   const maxRate = GROWTH_COEFFICIENTS.maxGrowthRate * 
                   (yeast.strain.attenuation / 100);
   
-  if (yeast.phase === 'lag') {
-    return 0;
-  }
+  const aerobicGrowth = maxRate * tempFactor * phFactor * alcoholFactor * sugarFactor * oxygenFactor;
+  const anaerobicGrowth = maxRate * 0.3 * tempFactor * phFactor * alcoholFactor * sugarFactor;
   
-  if (yeast.phase === 'aerobic') {
-    return maxRate * tempFactor * phFactor * alcoholFactor * sugarFactor * oxygenFactor;
-  }
+  const weightedGrowth = yeast.aerobicRatio * aerobicGrowth + 
+                         (1 - yeast.aerobicRatio) * anaerobicGrowth;
   
-  if (yeast.phase === 'anaerobic') {
-    return maxRate * 0.3 * tempFactor * phFactor * alcoholFactor * sugarFactor;
-  }
-  
-  return 0;
+  return weightedGrowth * lagFactor * healthFactor;
 };
 
 export const calculateDeathRate = (
@@ -220,7 +236,8 @@ export const calculateYeastActivity = (
 export const calculateYeastHealth = (
   yeast: YeastPopulation,
   fermenter: FermenterState,
-  deltaTime: number
+  deltaTime: number,
+  elapsedTime: number
 ): number => {
   const tempFactor = calculateTemperatureFactor(
     fermenter.temperature,
@@ -237,13 +254,16 @@ export const calculateYeastHealth = (
     yeast.strain.alcoholTolerance
   );
   
+  const lagFactor = calculateLagFactor(elapsedTime);
+  
   const stressFactor = 1 - (tempFactor * phFactor * alcoholFactor) * 0.5;
   
-  let healthChange = -stressFactor * deltaTime * 0.1;
+  const oxygenBenefitFactor = Math.min(1, fermenter.oxygenLevel / 4);
+  const aerobicBenefit = yeast.aerobicRatio * oxygenBenefitFactor * deltaTime * 0.05;
   
-  if (yeast.phase === 'aerobic' && fermenter.oxygenLevel > 2) {
-    healthChange += deltaTime * 0.05;
-  }
+  const healthDecay = -stressFactor * deltaTime * 0.1 * lagFactor;
+  
+  const healthChange = healthDecay + aerobicBenefit;
   
   return Math.max(0, Math.min(100, yeast.health + healthChange));
 };

@@ -152,14 +152,6 @@ export class FermentationEngine {
 
     this.elapsedTime += deltaTime;
 
-    this.yeast.phase = determineYeastPhase(
-      this.yeast,
-      this.fermenter.oxygenLevel,
-      this.fermenter.sugarConcentration,
-      this.fermenter.alcoholConcentration,
-      this.elapsedTime
-    );
-
     const metabolicRatios = calculateMetabolicRatios(
       this.yeast,
       this.fermenter.oxygenLevel,
@@ -169,7 +161,7 @@ export class FermentationEngine {
     this.yeast.aerobicRatio = metabolicRatios.aerobicRatio;
 
     this.yeast.activity = calculateYeastActivity(this.yeast, this.fermenter);
-    this.yeast.health = calculateYeastHealth(this.yeast, this.fermenter, deltaTime);
+    this.yeast.health = calculateYeastHealth(this.yeast, this.fermenter, deltaTime, this.elapsedTime);
 
     const aerobicResult = calculateAerobicRespiration(
       this.yeast, 
@@ -184,7 +176,7 @@ export class FermentationEngine {
       metabolicRatios.anaerobicRatio
     );
 
-    const growthRate = calculateGrowthRate(this.yeast, this.fermenter);
+    const growthRate = calculateGrowthRate(this.yeast, this.fermenter, this.elapsedTime);
     const deathRate = calculateDeathRate(this.yeast, this.fermenter);
     const netGrowth = (growthRate - deathRate) * deltaTime;
     this.yeast.count = Math.max(0, this.yeast.count * (1 + netGrowth));
@@ -234,7 +226,7 @@ export class FermentationEngine {
     const phChange = calculatePhChange(this.fermenter, this.flavor, deltaTime);
     this.fermenter.ph = Math.max(2.5, Math.min(7, this.fermenter.ph + phChange));
 
-    this.flavor = calculateFlavorProduction(this.yeast, this.fermenter, this.flavor, deltaTime);
+    this.flavor = calculateFlavorProduction(this.yeast, this.fermenter, this.flavor, deltaTime, this.elapsedTime);
 
     const contaminationGrowth = calculateContaminationGrowth(
       this.fermenter,
@@ -248,6 +240,14 @@ export class FermentationEngine {
     );
 
     this.updateColor();
+
+    this.yeast.phase = determineYeastPhase(
+      this.yeast,
+      this.fermenter.oxygenLevel,
+      this.fermenter.sugarConcentration,
+      this.fermenter.alcoholConcentration,
+      this.elapsedTime
+    );
 
     const riskAssessment = assessOverallRisk(this.fermenter, this.yeast, this.elapsedTime);
 
@@ -267,7 +267,7 @@ export class FermentationEngine {
       }
     }
 
-    const completed = isFermentationComplete(this.fermenter, this.yeast) || riskAssessment.overallRisk >= 95;
+    const completed = isFermentationComplete(this.fermenter, this.yeast, this.elapsedTime) || riskAssessment.overallRisk >= 95;
 
     if (completed && !this.result) {
       this.result = evaluateResult(

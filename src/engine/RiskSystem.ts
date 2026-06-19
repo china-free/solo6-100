@@ -224,10 +224,20 @@ export const evaluateResult = (
 
 export const isFermentationComplete = (
   fermenter: FermenterState,
-  yeast: YeastPopulation
+  yeast: YeastPopulation,
+  elapsedTime: number
 ): boolean => {
   if (fermenter.sugarConcentration < 2) return true;
-  if (yeast.phase === 'stationary' && fermenter.sugarConcentration < 5) return true;
+  
+  const alcoholRatio = fermenter.alcoholConcentration / yeast.strain.alcoholTolerance;
+  const sugarDepletionFactor = 1 - (fermenter.sugarConcentration / 100);
+  const activityFactor = 1 - (yeast.activity / 100);
+  
+  const stationaryConfidence = (alcoholRatio * 0.5 + sugarDepletionFactor * 0.3 + activityFactor * 0.2);
+  
+  if (stationaryConfidence > 0.7 && fermenter.sugarConcentration < 5) return true;
   if (yeast.health < 10) return true;
+  if (fermenter.sugarConcentration < 1 && elapsedTime > 10) return true;
+  
   return false;
 };
